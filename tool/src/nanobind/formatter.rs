@@ -59,9 +59,29 @@ impl<'tcx> PyFormatter<'tcx> {
         if docs.is_empty() {
             return None;
         }
-        let mut literal = String::with_capacity(docs.len() + 2);
+        Some(Self::fmt_cpp_string_literal(&docs))
+    }
+
+    /// Renders the message of the Python `DeprecationWarning` that a binding marked `#[deprecated]` raises when
+    /// called, as a quoted, escaped C++ string literal. Returns `None` if `attrs` is not deprecated.
+    ///
+    /// The message is the deprecation note. A bare `#[deprecated]` carries the AST's placeholder note
+    /// "deprecated", which says nothing on its own, so it becomes "`name` is deprecated" instead.
+    pub fn fmt_deprecation_warning(&self, attrs: &Attrs, name: &str) -> Option<String> {
+        let note = attrs.deprecated.as_deref()?;
+        let message = if note == "deprecated" {
+            Cow::Owned(format!("{name} is deprecated"))
+        } else {
+            Cow::Borrowed(note)
+        };
+        Some(Self::fmt_cpp_string_literal(&message))
+    }
+
+    /// Quotes and escapes `text` as a C++ string literal.
+    fn fmt_cpp_string_literal(text: &str) -> String {
+        let mut literal = String::with_capacity(text.len() + 2);
         literal.push('"');
-        for c in docs.chars() {
+        for c in text.chars() {
             match c {
                 '\\' => literal.push_str("\\\\"),
                 '"' => literal.push_str("\\\""),
@@ -71,7 +91,7 @@ impl<'tcx> PyFormatter<'tcx> {
             }
         }
         literal.push('"');
-        Some(literal)
+        literal
     }
 
     pub fn fmt_binding_fn(&self, id: SymbolId) -> String {

@@ -24,6 +24,8 @@ pub(super) struct OverloadInfo<'a> {
     /// By default, inherits the name of the method that is being overloaded.
     /// Currently used for constructor overloading (since not all constructors necessarily need to have the same function name)
     pub(super) method_name: Option<String>,
+    /// The overload's own `DeprecationWarning` message, as for [`MethodInfo::deprecation_warning`].
+    pub(super) deprecation_warning: Option<String>,
 }
 
 /// Everything needed for rendering a method.
@@ -49,6 +51,11 @@ pub(super) struct MethodInfo<'a> {
     pub(super) overloads: Vec<OverloadInfo<'a>>,
     /// A quoted, escaped C++ string literal for this method's docstring, if it has docs.
     pub(super) docstring: Option<String>,
+    /// A quoted, escaped C++ string literal for the `DeprecationWarning` that calling a `#[deprecated]` method
+    /// raises, if it is deprecated.
+    pub(super) deprecation_warning: Option<String>,
+    /// As `deprecation_warning`, for the setter merged into this property's entry.
+    pub(super) setter_deprecation_warning: Option<String>,
     /// If this has a callback which takes an Opaque& reference (so we can swap them out with pointers.)
     /// See https://github.com/rust-diplomat/diplomat/issues/1197 for more.
     pub(super) has_op_cb: bool,
@@ -515,6 +522,10 @@ impl<'ccx, 'tcx: 'ccx> ItemGenContext<'ccx, 'tcx> {
                                 e.method_name = info.method_name.clone();
                                 e.cpp_method_name = info.cpp_method_name.clone();
                                 e.docstring = info.docstring.clone();
+                                e.setter_deprecation_warning = std::mem::replace(
+                                    &mut e.deprecation_warning,
+                                    info.deprecation_warning.clone(),
+                                );
                             }
                             Some(hir::SpecialMethod::Setter(_)) => {
                                 assert!(
@@ -526,6 +537,7 @@ impl<'ccx, 'tcx: 'ccx> ItemGenContext<'ccx, 'tcx> {
                                     e.method_name
                                 );
                                 e.setter_name = Some(info.method_name.clone());
+                                e.setter_deprecation_warning = info.deprecation_warning.clone();
                                 e.def = info.def.clone(); // when a setter exists, use it's qualifiers instead.
                                 e.param_decls = info.param_decls.clone(); // also it's params, since the getter has none by definition.
                             }
@@ -540,16 +552,18 @@ impl<'ccx, 'tcx: 'ccx> ItemGenContext<'ccx, 'tcx> {
                                         let cpy = OverloadInfo {
                                             parameters: e.param_decls.clone(),
                                             method_name: Some(e.cpp_method_name.to_string()),
+                                            deprecation_warning: e.deprecation_warning.clone(),
                                         };
                                         e.cpp_method_name = info.cpp_method_name.clone();
                                         e.param_decls = info.param_decls.clone();
                                         e.docstring = info.docstring.clone();
+                                        e.deprecation_warning = info.deprecation_warning.clone();
                                         e.overloads.push(cpy);
                                     } else {
-                                        e.overloads.push(OverloadInfo { parameters: info.param_decls.clone(), method_name: Some(info.cpp_method_name.to_string()) });
+                                        e.overloads.push(OverloadInfo { parameters: info.param_decls.clone(), method_name: Some(info.cpp_method_name.to_string()), deprecation_warning: info.deprecation_warning.clone() });
                                     }
                                 } else {
-                                    e.overloads.push(OverloadInfo { parameters: info.param_decls.clone(), method_name: Some(info.cpp_method_name.to_string()) });
+                                    e.overloads.push(OverloadInfo { parameters: info.param_decls.clone(), method_name: Some(info.cpp_method_name.to_string()), deprecation_warning: info.deprecation_warning.clone() });
                                 }
                             }
                             _ => { panic!("Method Info for {} already exists but isn't a getter or setter!", e.method_name); }
@@ -786,6 +800,10 @@ impl<'ccx, 'tcx: 'ccx> ItemGenContext<'ccx, 'tcx> {
             )
         );
 
+        let deprecation_warning = self
+            .formatter
+            .fmt_deprecation_warning(&method.attrs, &method_name);
+
         Some(MethodInfo {
             method,
             method_name,
@@ -801,6 +819,8 @@ impl<'ccx, 'tcx: 'ccx> ItemGenContext<'ccx, 'tcx> {
             },
             overloads: vec![],
             docstring: self.formatter.fmt_doc_literal(&method.docs, &method.attrs),
+            deprecation_warning,
+            setter_deprecation_warning: None,
             has_op_cb,
             nullable_return,
         })

@@ -522,6 +522,61 @@ typename nullable_return_wrapper<std::decay_t<Func>>::result nullable_return_wra
     return nullable_return_wrapper<std::decay_t<Func>>::wrap(std::forward<Func>(f));
 }
 
+// Issues a Python DeprecationWarning for a binding marked `#[deprecated]`. Stack level 1 is the innermost Python
+// frame, which for a C++ function called by Python is the caller's line. Raises if warnings are turned into errors.
+inline void warn_deprecated(const char* message) {
+    if (PyErr_WarnEx(PyExc_DeprecationWarning, message, 1) == -1) {
+        throw nb::python_error();
+    }
+}
+
+// Wraps a function so every call first goes through warn_deprecated. Like nullable_return_wrapper, the result is a
+// std::function with `self` as an explicit first parameter for member functions.
+template<typename Func>
+struct deprecated_wrapper {};
+
+template<typename Return, typename... Args>
+struct deprecated_wrapper<std::function<Return(Args...)>> {
+    using result = std::function<Return(Args...)>;
+    static result wrap(std::function<Return(Args...)> f, const char* message) {
+        return [f = std::move(f), message](Args... args) -> Return {
+            warn_deprecated(message);
+            return f(std::forward<Args>(args)...);
+        };
+    }
+};
+
+template<typename Return, typename... Args>
+struct deprecated_wrapper<Return(*)(Args...)> {
+    using result = std::function<Return(Args...)>;
+    static result wrap(Return (*f)(Args...), const char* message) {
+        return deprecated_wrapper<std::function<Return(Args...)>>::wrap(f, message);
+    }
+};
+
+template<typename Return, typename Class, typename... Args>
+struct deprecated_wrapper<Return(Class::*)(Args...)> {
+    using result = std::function<Return(Class*, Args...)>;
+    static result wrap(Return (Class::*f)(Args...), const char* message) {
+        return deprecated_wrapper<std::function<Return(Class*, Args...)>>::wrap(
+            [f](Class* c, Args... args) -> Return { return (c->*f)(std::forward<Args>(args)...); }, message);
+    }
+};
+
+template<typename Return, typename Class, typename... Args>
+struct deprecated_wrapper<Return(Class::*)(Args...) const> {
+    using result = std::function<Return(const Class*, Args...)>;
+    static result wrap(Return (Class::*f)(Args...) const, const char* message) {
+        return deprecated_wrapper<std::function<Return(const Class*, Args...)>>::wrap(
+            [f](const Class* c, Args... args) -> Return { return (c->*f)(std::forward<Args>(args)...); }, message);
+    }
+};
+
+template<typename Func>
+typename deprecated_wrapper<std::decay_t<Func>>::result deprecated_wrap(Func&& f, const char* message) {
+    return deprecated_wrapper<std::decay_t<Func>>::wrap(std::forward<Func>(f), message);
+}
+
 // These are defined in the root module.cpp file.
 extern void (*nb_tp_dealloc)(void *);
 void diplomat_tp_dealloc(PyObject *self);

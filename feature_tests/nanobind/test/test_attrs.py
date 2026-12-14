@@ -93,3 +93,17 @@ def test_partial_comparison():
     assert not(c > a)
     assert not(c == a)
     assert not(c != a)
+def test_deprecated_method_warns():
+    s = somelib.ns.RenamedStructWithAttrs(True, 32)
+    with pytest.warns(DeprecationWarning, match="^use Foo$") as record:
+        s.deprecated()
+    # The warning points at the Python line that called the deprecated method.
+    assert record[0].filename == __file__
+
+def test_deprecated_method_raises_when_warnings_are_errors():
+    import warnings
+    s = somelib.ns.RenamedStructWithAttrs(True, 32)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        with pytest.raises(DeprecationWarning, match="^use Foo$"):
+            s.deprecated()

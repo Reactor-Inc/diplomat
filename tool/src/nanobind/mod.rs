@@ -682,6 +682,82 @@ mod test {
     }
 
     #[test]
+    fn test_deprecated_methods_warn() {
+        let callback = |_, out: String| {
+            assert!(
+                out.contains(
+                    r#"deprecated_wrap(&mylib::Thing::old_method, "use \"new_method\" \\ instead")"#
+                ),
+                "{out}"
+            );
+            assert!(out.contains(r#""bare is deprecated""#), "{out}");
+            // The docstring keeps its deprecation notice.
+            assert!(out.contains(".. deprecated:: use Thing::create"), "{out}");
+            insta::assert_snapshot!(out);
+        };
+        test_gen! {
+            Opaque, gen_opaque_def, [], callback,
+            {
+            #[diplomat::bridge]
+            #[diplomat::attr(auto, namespace = "mylib")]
+            mod ffi {
+                #[diplomat::opaque_mut]
+                struct Thing;
+
+                impl Thing {
+                    #[diplomat::attr(auto, constructor)]
+                    #[deprecated(note = "use Thing::create")]
+                    pub fn new() -> Box<Thing> {
+                        todo!()
+                    }
+
+                    pub fn create() -> Box<Thing> {
+                        todo!()
+                    }
+
+                    #[deprecated(note = "use \"new_method\" \\ instead")]
+                    pub fn old_method(&self, x: i32) -> i32 {
+                        todo!()
+                    }
+
+                    #[deprecated]
+                    pub fn bare(&mut self) {}
+
+                    #[deprecated(note = "no longer needed")]
+                    pub fn old_static() -> bool {
+                        todo!()
+                    }
+
+                    #[diplomat::attr(auto, getter)]
+                    #[deprecated(note = "read size instead")]
+                    pub fn len(&self) -> u32 {
+                        todo!()
+                    }
+
+                    #[diplomat::attr(auto, setter = "len")]
+                    #[deprecated(note = "set size instead")]
+                    pub fn set_len(&mut self, len: u32) {}
+
+                    #[diplomat::attr(auto, getter)]
+                    #[deprecated(note = "no static count")]
+                    pub fn count() -> u32 {
+                        todo!()
+                    }
+
+                    #[diplomat::attr(auto, setter = "count")]
+                    #[deprecated(note = "no static count setter")]
+                    pub fn set_count(count: u32) {}
+
+                    pub fn current() -> i32 {
+                        todo!()
+                    }
+                }
+            }
+            }
+        };
+    }
+
+    #[test]
     fn test_enum_gen() {
         let callback = |_, out| {
             insta::assert_snapshot!(out);

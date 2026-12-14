@@ -15,8 +15,27 @@ nb::overload_cast<{% for p in &overload_params -%} {{- p.type_name -}} {%- if !l
 {%- if m.overloads.len() > 0 -%} {%- if is_const %}, nb::const_ {%- endif -%} ) {%- endif -%}
 {%- endmacro -%}
 {#- `wraps_function`: the caller is a function (pointer) rather than a call expression, so a nullable return can be
-    marked by wrapping it. -#}
-{%- macro method_name_cpp(pre_call="std::move(maybe_op_unwrap(", post_call="))", wraps_function=true) -%}
+    marked by wrapping it.
+    `is_overload`: the caller is an overload of `m`, deprecated or not by `overload_deprecation` instead of
+    `m.deprecation_warning`. -#}
+{%- macro method_name_cpp(pre_call="std::move(maybe_op_unwrap(", post_call="))", wraps_function=true, is_overload=false, overload_deprecation=Option::<String>::None) -%}
+    {%- decl deprecation -%}
+    {%- if is_overload -%}
+    {%- let deprecation = overload_deprecation.clone() -%}
+    {%- else -%}
+    {%- let deprecation = m.deprecation_warning.clone() -%}
+    {%- endif -%}
+
+    {#- A deprecated function is wrapped to warn before each call; a call expression warns first through the comma
+        operator. -#}
+    {%- if deprecation.is_some() -%}
+    {%- if wraps_function -%}
+    deprecated_wrap(
+    {%- else -%}
+    (warn_deprecated({{deprecation.as_ref().unwrap()}}),{{" "}}
+    {%- endif -%}
+    {%- endif -%}
+
     {%- decl success_owned_op -%}
     {%- if let hir::SuccessType::OutType(hir::Type::Opaque(op)) = m.method.output.success_type() -%}
     {%- let success_owned_op = op.is_owned() -%}
@@ -57,6 +76,14 @@ nb::overload_cast<{% for p in &overload_params -%} {{- p.type_name -}} {%- if !l
     )
     {%- endif -%}
 
+    {%- if let Some(message) = deprecation -%}
+    {%- if wraps_function -%}
+    , {{message}})
+    {%- else -%}
+    )
+    {%- endif -%}
+    {%- endif -%}
+
 {%- endmacro -%}
 {% import "method_params.cpp.jinja" as method_params %}
     .{{m.def}}
@@ -81,7 +108,7 @@ nb::overload_cast<{% for p in &overload_params -%} {{- p.type_name -}} {%- if !l
     {#- Constructors have special overload behavior. -#}
     {%- if let Some(hir::SpecialMethod::Constructor) = m.method.attrs.special_method -%}{%- else -%}
     {%- for o in m.overloads %}
-    .{{m.def}}("{{m.method_name}}", {% call method_name_cpp()-%} {{-overload_method_name_cpp(o.parameters.params.clone(), m.method.param_self.is_some() && m.method.param_self.as_ref().unwrap().get_mutability().is_immutable(), o.method_name)-}}
+    .{{m.def}}("{{m.method_name}}", {% call method_name_cpp("std::move(maybe_op_unwrap(", "))", true, true, o.deprecation_warning.clone())-%} {{-overload_method_name_cpp(o.parameters.params.clone(), m.method.param_self.is_some() && m.method.param_self.as_ref().unwrap().get_mutability().is_immutable(), o.method_name)-}}
     {%- endcall -%}
         {{- method_params::params(o.parameters.params, m.lifetime_args) -}})
         {%- endfor -%}

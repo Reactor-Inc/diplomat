@@ -4,8 +4,8 @@
 {%- macro operator(name) %}("__{{name}}__", {% call method_name_cpp() %}{{original_cpp_method()}}{% endcall %}, nb::is_operator(){% if let Some(doc) = m.docstring %}, {{doc}}{% endif %}){%- endmacro -%}
 
 
-{%- macro gen_constructor_body(method_name, params, docstring=Option::<String>::None, is_overload=false) -%}
-        (nb::new_({%- call method_name_cpp() %}&{{- type_name}}::{{ method_name -}} {%- endcall -%})
+{%- macro gen_constructor_body(method_name, params, docstring=Option::<String>::None, is_overload=false, overload_deprecation=Option::<String>::None) -%}
+        (nb::new_({%- call method_name_cpp("std::move(maybe_op_unwrap(", "))", true, is_overload, overload_deprecation) %}&{{- type_name}}::{{ method_name -}} {%- endcall -%})
     {{- method_params::params(params, m.lifetime_args) }}{% if let Some(doc) = docstring %}, {{doc}}{% endif %})
 {%- endmacro -%}
 
@@ -50,10 +50,14 @@
         {#- Setter is always associated with a getter, nanobind does not allow set-only properties -#}
         {%- if let Some(setter_name) = m.setter_name -%}
             {%- if m.method.param_self.is_some() -%}
+                {%- if let Some(message) = m.setter_deprecation_warning -%}
+                , deprecated_wrap(&{{type_name}}::{{setter_name}}, {{message}})
+                {%- else -%}
                 , &{{type_name}}::{{setter_name}}
+                {%- endif -%}
             {%- else -%},
                 [](nb::handle {%- for p in m.param_decls.params -%}, {{p.type_name}} {{p.name}}{%- endfor -%})
-                  { {{type_name}}::{{setter_name}}(
+                  { {% if let Some(message) = m.setter_deprecation_warning %}warn_deprecated({{message}}); {% endif %}{{type_name}}::{{setter_name}}(
                     {%- for p in m.param_decls.params -%}{%- if !loop.first -%}, {% endif -%}{{p.name}}{%- endfor -%}); }
             {%- endif -%}
         {%- endif -%}
@@ -63,7 +67,7 @@
     {%- when crate::hir::SpecialMethod::Constructor -%}
         {{- gen_constructor_body(m.cpp_method_name, m.param_decls.params.clone(), m.docstring.clone()) -}}
         {%- for o in m.overloads %}
-    .def{{- gen_constructor_body(o.method_name.clone().unwrap_or(m.cpp_method_name.to_string()), o.parameters.params.clone(), Option::<String>::None, true) -}}
+    .def{{- gen_constructor_body(o.method_name.clone().unwrap_or(m.cpp_method_name.to_string()), o.parameters.params.clone(), Option::<String>::None, true, o.deprecation_warning.clone()) -}}
         {%- endfor -%}
     {%- when crate::hir::SpecialMethod::NamedConstructor(_) -%}
         ("{{m.method_name}}", {% if m.overloads.len() > 0 -%}

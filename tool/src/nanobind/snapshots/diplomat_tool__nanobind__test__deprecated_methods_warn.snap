@@ -1,0 +1,21 @@
+---
+source: tool/src/nanobind/mod.rs
+expression: out
+---
+PyType_Slot mylib_Thing_slots[] = {
+    {Py_tp_free, (void *)mylib::Thing::operator delete },
+    {Py_tp_dealloc, (void *)diplomat_tp_dealloc},
+    {0, nullptr}};
+
+nb::class_<mylib::Thing> opaque(mod, "Thing", nb::type_slots(mylib_Thing_slots));
+opaque
+    .def(nb::new_(deprecated_wrap(std::move(maybe_op_unwrap(&mylib::Thing::new_)), "use Thing::create")), ".. deprecated:: use Thing::create\n")
+    .def("bare", deprecated_wrap(&mylib::Thing::bare, "bare is deprecated"), ".. deprecated:: deprecated\n")
+    .def_prop_rw_static("count", [](nb::handle) -> decltype(mylib::Thing::count()) { return (warn_deprecated("no static count"), mylib::Thing::count()); },
+                [](nb::handle, uint32_t count)
+                  { warn_deprecated("no static count setter"); mylib::Thing::set_count(count); }, ".. deprecated:: no static count\n")
+    .def_static("create", std::move(maybe_op_unwrap(&mylib::Thing::create)))
+    .def_static("current", &mylib::Thing::current)
+    .def_prop_rw("len", deprecated_wrap(&mylib::Thing::len, "read size instead"), deprecated_wrap(&mylib::Thing::set_len, "set size instead"), ".. deprecated:: read size instead\n")
+    .def("old_method", deprecated_wrap(&mylib::Thing::old_method, "use \"new_method\" \\ instead"), "x"_a, ".. deprecated:: use \"new_method\" \\ instead\n")
+    .def_static("old_static", deprecated_wrap(&mylib::Thing::old_static, "no longer needed"), ".. deprecated:: no longer needed\n");
